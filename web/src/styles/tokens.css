@@ -1,0 +1,124 @@
+/* medianKB Web · Liquid Glass design tokens
+   Adapted from dukou-workbench/web/apple-theme.css (Liquid Glass theme).
+   Only the visual system is reused; all markup and components are Vue-native. */
+
+:root {
+  --lg-ease: cubic-bezier(0.22, 0.8, 0.3, 1);
+  --lg-ease-tap: cubic-bezier(0.3, 0.8, 0.4, 1);
+  --r-xl: 30px;
+  --r-l: 22px;
+  --r-m: 16px;
+  --r-s: 11px;
+  --r-xs: 8px;
+  --mono: ui-monospace, SFMono-Regular, 'JetBrains Mono', Consolas, monospace;
+}
+
+html[data-ui-mode='light'] {
+  color-scheme: light;
+  --ink: #10141c;
+  --ink-2: #5c6675;
+  --ink-3: #8a94a4;
+  --glass: rgba(255, 255, 255, 0.58);
+  --glass-2: rgba(255, 255, 255, 0.42);
+  --panel-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.52));
+  --card-bg: linear-gradient(165deg, rgba(255, 255, 255, 0.86), rgba(244, 247, 255, 0.66));
+  --btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(246, 248, 253, 0.78));
+  --tab-active: linear-gradient(180deg, #ffffff, #f4f6fb);
+  --input-bg: rgba(255, 255, 255, 0.74);
+  --hair: rgba(255, 255, 255, 0.76);
+  --hair-2: rgba(255, 255, 255, 0.48);
+  --edge: rgba(20, 28, 46, 0.08);
+  --edge-strong: rgba(20, 28, 46, 0.14);
+  --specular: rgba(255, 255, 255, 0.92);
+  --accent: #0a84ff;
+  --accent-2: #3d9bff;
+  --accent-soft: rgba(10, 132, 255, 0.11);
+  --green: #1fb85a;
+  --red: #ff453a;
+  --orange: #f08c00;
+  --yellow: #d99400;
+  --teal: #0aa6c7;
+  --violet: #5e5ce6;
+  --sh-1: 0 1px 2px rgba(16, 22, 36, 0.06), 0 4px 14px rgba(16, 22, 36, 0.06);
+  --sh-2: 0 2px 6px rgba(16, 22, 36, 0.07), 0 12px 34px rgba(16, 22, 36, 0.1);
+  --sh-3: 0 10px 26px rgba(16, 22, 36, 0.1), 0 30px 72px rgba(16, 22, 36, 0.14);
+  --saturate: saturate(185%) blur(28px);
+  --saturate-soft: saturate(165%) blur(16px);
+  --mesh:
+    radial-gradient(58% 44% at 10% 6%, rgba(126, 166, 255, 0.55), transparent 62%),
+    radial-gradient(52% 42% at 92% 10%, rgba(186, 146, 255, 0.5), transparent 64%),
+    radial-gradient(60% 50% at 84% 96%, rgba(112, 226, 208, 0.46), transparent 62%),
+    radial-gradient(52% 44% at 14% 92%, rgba(255, 208, 150, 0.44), transparent 62%),
+    linear-gradient(180deg, #f7f9fe 0%, #eaeef8 48%, #eef1f8 100%);
+  --tint-1: rgba(255, 198, 92, 0.18);
+  --tint-2: rgba(10, 132, 255, 0.12);
+  --tint-3: rgba(31, 184, 90, 0.13);
+  --tint-4: rgba(240, 140, 0, 0.14);
+}
+
+html[data-ui-mode='dark'] {
+  color-scheme: dark;
+  --ink: #f2f5fb;
+  --ink-2: #a9b4c7;
+  --ink-3: #7c879b;
+  --glass: rgba(24, 30, 46, 0.58);
+  --glass-2: rgba(20, 26, 40, 0.48);
+  --panel-bg: linear-gradient(160deg, rgba(26, 33, 50, 0.68), rgba(18, 23, 36, 0.56));
+  --card-bg: linear-gradient(165deg, rgba(34, 42, 62, 0.72), rgba(24, 30, 46, 0.56));
+  --btn-bg: linear-gradient(180deg, rgba(48, 58, 82, 0.76), rgba(32, 40, 58, 0.68));
+  --tab-active: linear-gradient(180deg, rgba(64, 78, 108, 0.92), rgba(44, 54, 78, 0.86));
+  --input-bg: rgba(16, 21, 34, 0.72);
+  --hair: rgba(255, 255, 255, 0.14);
+  --hair-2: rgba(255, 255, 255, 0.09);
+  --edge: rgba(255, 255, 255, 0.08);
+  --edge-strong: rgba(255, 255, 255, 0.16);
+  --specular: rgba(255, 255, 255, 0.16);
+  --accent: #3d9bff;
+  --accent-2: #6eb7ff;
+  --accent-soft: rgba(61, 155, 255, 0.18);
+  --green: #34d374;
+  --red: #ff6961;
+  --orange: #ff9f2e;
+  --yellow: #ffd059;
+  --teal: #2dd4ea;
+  --violet: #8b89ff;
+  --sh-1: 0 2px 6px rgba(0, 0, 0, 0.24), 0 6px 18px rgba(0, 0, 0, 0.22);
+  --sh-2: 0 4px 12px rgba(0, 0, 0, 0.3), 0 16px 38px rgba(0, 0, 0, 0.32);
+  --sh-3: 0 14px 34px rgba(0, 0, 0, 0.42), 0 36px 84px rgba(0, 0, 0, 0.46);
+  --saturate: saturate(175%) blur(26px);
+  --saturate-soft: saturate(155%) blur(16px);
+  --mesh:
+    radial-gradient(56% 42% at 12% 8%, rgba(78, 126, 255, 0.3), transparent 62%),
+    radial-gradient(50% 40% at 90% 12%, rgba(138, 98, 245, 0.26), transparent 64%),
+    radial-gradient(58% 48% at 84% 94%, rgba(44, 198, 186, 0.2), transparent 62%),
+    radial-gradient(48% 40% at 14% 90%, rgba(235, 162, 92, 0.16), transparent 62%),
+    linear-gradient(180deg, #0b101b 0%, #101727 48%, #0d1322 100%);
+  --tint-1: rgba(255, 208, 89, 0.12);
+  --tint-2: rgba(61, 155, 255, 0.14);
+  --tint-3: rgba(52, 211, 116, 0.12);
+  --tint-4: rgba(255, 159, 46, 0.13);
+}
+
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; }
+body {
+  margin: 0;
+  background: var(--mesh) fixed;
+  color: var(--ink);
+  font: 14px/1.55 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text',
+    'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.006em;
+}
+h1, h2, h3, h4 { margin: 0; font-weight: 650; letter-spacing: -0.02em; }
+p { margin: 0 0 8px; }
+button, input, textarea, select { font: inherit; }
+button { cursor: pointer; }
+code, .mono { font-family: var(--mono); font-size: 12px; }
+.muted { color: var(--ink-2); }
+.tiny { font-size: 12px; color: var(--ink-2); }
+.hidden { display: none !important; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--edge-strong); border-radius: 99px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }

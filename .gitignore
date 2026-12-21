@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.db
+*.db-shm
+*.db-wal
+data/
+.ruff_cache/
+.env
+models/
+node_modules/
+web/dist/
+
+# 本机内部版 README（不提交）
+README_本机.md
