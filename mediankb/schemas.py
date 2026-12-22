@@ -236,6 +236,7 @@ class AgentChatIn(BaseModel):
 
     query: str = Field(min_length=1, max_length=1000)
     include_context: bool = False
+    conversation_id: str | None = Field(default=None, max_length=36)
 
     @field_validator("query")
     @classmethod
@@ -576,6 +577,29 @@ class KbWorkflowOut(BaseModel):
     update_time: UtcDateTime | None = None
 
 
+class AgentWorkflowIn(BaseModel):
+    nodes: list[dict[str, Any]]
+    edges: list[dict[str, Any]] = Field(default_factory=list)
+    viewport: dict[str, Any] | None = None
+    default_models: dict[str, str] = Field(default_factory=dict)
+
+
+class AgentWorkflowOut(BaseModel):
+    app_id: str
+    definition: dict[str, Any] | None = None
+    update_time: UtcDateTime | None = None
+
+
+class AgentApiAccessOut(BaseModel):
+    app_id: str
+    published: bool
+    enabled: bool
+    endpoint_url: str
+    has_key: bool
+    api_key: str | None = None
+    api_key_hint: str | None = None
+
+
 # --------------------------------------------------------------------- documents
 class DocumentOut(BaseModel):
     id: str
@@ -800,6 +824,206 @@ class ChatRecordOut(BaseModel):
 
 class ChatRecordList(BaseModel):
     items: list[ChatRecordOut]
+    total: int
+
+
+class AgentConversationOut(BaseModel):
+    id: str
+    app_id: str
+    title: str
+    message_count: int
+    create_time: UtcDateTime
+    update_time: UtcDateTime
+
+
+class AgentConversationList(BaseModel):
+    items: list[AgentConversationOut]
+    total: int
+
+
+class AgentConversationDetail(AgentConversationOut):
+    messages: list[ChatRecordOut]
+
+
+# ------------------------------------------------------------- users / roles
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class PasswordChangeIn(BaseModel):
+    old_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class UserOut(BaseModel):
+    id: str
+    username: str
+    name: str
+    email: str
+    phone: str
+    enabled: bool
+    role_id: str | None = None
+    role_name: str
+    source: str
+    must_change_password: bool = False
+    last_login_time: UtcDateTime | None = None
+    create_time: UtcDateTime
+    update_time: UtcDateTime
+
+
+class UserList(BaseModel):
+    items: list[UserOut]
+    total: int
+
+
+class UserCreateIn(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    name: str = Field(default="", max_length=64)
+    password: str = Field(min_length=8, max_length=128)
+    email: str = Field(default="", max_length=128)
+    phone: str = Field(default="", max_length=32)
+    role_id: str | None = None
+    enabled: bool = True
+
+
+class UserUpdateIn(BaseModel):
+    name: str | None = Field(default=None, max_length=64)
+    email: str | None = Field(default=None, max_length=128)
+    phone: str | None = Field(default=None, max_length=32)
+    role_id: str | None = None
+    enabled: bool | None = None
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+    # required when a user changes their own password via PATCH /users/{id}
+    old_password: str | None = Field(default=None, max_length=128)
+
+
+class RoleOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    permissions: list[str]
+    builtin: bool
+    user_count: int
+    create_time: UtcDateTime
+    update_time: UtcDateTime
+
+
+class RoleList(BaseModel):
+    items: list[RoleOut]
+    total: int
+
+
+class RoleCreateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    description: str = Field(default="", max_length=256)
+    permissions: list[str] = Field(default_factory=list)
+
+
+class RoleUpdateIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    description: str | None = Field(default=None, max_length=256)
+    permissions: list[str] | None = None
+
+
+class PermissionOut(BaseModel):
+    key: str
+    group: str
+    label: str
+    description: str
+
+
+class PermissionList(BaseModel):
+    items: list[PermissionOut]
+
+
+class AuthUserOut(BaseModel):
+    user: UserOut
+    permissions: list[str]
+
+
+class LoginOut(AuthUserOut):
+    # ``token`` is kept as an alias of the access JWT for older clients.
+    token: str
+    access_token: str
+    token_type: str = "Bearer"
+    expires_in: int
+    refresh_token: str
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str = Field(min_length=1, max_length=512)
+
+
+class AdminTransferIn(BaseModel):
+    """Transfer the protected 系统管理员 role: target user + actor password."""
+
+    user_id: str = Field(min_length=1, max_length=36)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class AuthStatusOut(BaseModel):
+    auth_enabled: bool
+
+
+class ResourceGrantOut(BaseModel):
+    id: str
+    subject_type: str
+    subject_id: str
+    subject_name: str
+    resource_type: str
+    resource_id: str
+    resource_name: str
+    level: str
+    actions: list[str]
+    create_time: UtcDateTime
+    update_time: UtcDateTime
+
+
+class ResourceGrantList(BaseModel):
+    items: list[ResourceGrantOut]
+    total: int
+
+
+class ResourceGrantIn(BaseModel):
+    subject_type: Literal["role", "user"]
+    subject_id: str = Field(min_length=1, max_length=36)
+    resource_type: Literal["agent", "knowledge"]
+    resource_id: str = Field(min_length=1, max_length=36)
+    level: Literal["view", "manage"] = "view"
+    actions: list[str] | None = None
+
+
+class ResourceGrantUpdate(BaseModel):
+    level: Literal["view", "manage"] | None = None
+    actions: list[str] | None = None
+
+
+class ResourceOptionOut(BaseModel):
+    id: str
+    name: str
+
+
+class ResourceOptionList(BaseModel):
+    items: list[ResourceOptionOut]
+    total: int
+
+
+class AuditLogOut(BaseModel):
+    id: str
+    user_id: str | None = None
+    username: str
+    action: str
+    target_type: str
+    target_id: str
+    summary: str
+    ip: str
+    detail: dict[str, Any] | None = None
+    create_time: UtcDateTime
+
+
+class AuditLogList(BaseModel):
+    items: list[AuditLogOut]
     total: int
 
 

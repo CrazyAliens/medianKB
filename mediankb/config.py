@@ -10,7 +10,7 @@ from .core.providers import PROVIDERS, embed_backend_for, multimodal_embed_path
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = PACKAGE_DIR.parent
-VERSION = "0.17.0"
+VERSION = "0.25.0"
 APP_NAME = "medianKB"
 
 
@@ -86,6 +86,21 @@ class Settings:
     # Optional admin token. When set, every /api endpoint except /api/health
     # and /api/meta requires ``X-Admin-Token`` or ``Authorization: Bearer``.
     admin_token: str | None = None
+    # Console user system (login + users + roles/permissions). Off by default
+    # for the single-user local mode; turn on with MEDIANKB_AUTH_ENABLED=1.
+    auth_enabled: bool = False
+    # Password for the bootstrap ``admin`` account on the very first start.
+    admin_password: str = "admin123"
+    # v0.19: JWT access tokens + rotating refresh tokens. Set MEDIANKB_JWT_SECRET
+    # in production; when empty a stable random secret is kept next to the DB.
+    jwt_secret: str | None = None
+    access_token_ttl_minutes: int = 30
+    refresh_token_ttl_days: int = 14
+    # v0.25 (F-04): only these proxy IPs may supply X-Forwarded-For / X-Real-IP.
+    # Defaults to loopback (same convention as uvicorn --forwarded-allow-ips).
+    trusted_proxies: tuple[str, ...] = ("127.0.0.1", "::1")
+    # v0.25 (F-11): /docs, /redoc, /openapi.json. None → only when auth is disabled.
+    expose_docs: bool | None = None
 
     def __post_init__(self) -> None:
         if self.embedder_kind not in {"hash", "openai"}:
@@ -100,6 +115,8 @@ class Settings:
             raise ValueError("MEDIANKB_MAX_UPLOAD_MB must be positive")
         if self.llm_timeout <= 0 or self.embed_timeout <= 0:
             raise ValueError("timeouts must be positive")
+        if self.access_token_ttl_minutes <= 0 or self.refresh_token_ttl_days <= 0:
+            raise ValueError("token TTLs must be positive")
         if self.max_chars < 32:
             raise ValueError("MEDIANKB_MAX_CHARS must be at least 32")
         if self.min_chars < 1:
@@ -203,6 +220,7 @@ class Settings:
             for origin in (_env("MEDIANKB_CORS_ORIGINS", "") or "").split(",")
             if origin.strip()
         )
+        auth_on = _env_bool("MEDIANKB_AUTH_ENABLED", False)
         return cls(
             db_path=Path(_env("MEDIANKB_DB_PATH", str(PROJECT_DIR / "data" / "mediankb.db")) or "data/mediankb.db"),
             embedder_kind=_env("MEDIANKB_EMBEDDER", "hash") or "hash",
@@ -236,4 +254,15 @@ class Settings:
             sample_docs_dir=Path(_env("MEDIANKB_SAMPLE_DOCS_DIR", str(PACKAGE_DIR / "sample_docs")) or ""),
             cors_origins=origins,
             admin_token=(_env("MEDIANKB_ADMIN_TOKEN") or "").strip() or None,
+            auth_enabled=auth_on,
+            admin_password=_env("MEDIANKB_ADMIN_PASSWORD", "admin123") or "admin123",
+            jwt_secret=(_env("MEDIANKB_JWT_SECRET") or "").strip() or None,
+            access_token_ttl_minutes=_env_int("MEDIANKB_ACCESS_TOKEN_TTL_MINUTES", 30),
+            refresh_token_ttl_days=_env_int("MEDIANKB_REFRESH_TOKEN_TTL_DAYS", 14),
+            trusted_proxies=tuple(
+                item.strip()
+                for item in (_env("MEDIANKB_TRUSTED_PROXIES", "127.0.0.1,::1") or "").split(",")
+                if item.strip()
+            ),
+            expose_docs=_env_bool("MEDIANKB_EXPOSE_DOCS", not auth_on),
         )

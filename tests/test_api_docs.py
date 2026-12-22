@@ -29,7 +29,7 @@ class ApiDocsTests(unittest.TestCase):
             for method, operation in methods.items():
                 if method in {"get", "post", "put", "patch", "delete"}:
                     operations[(method.upper(), path)] = operation
-        self.assertEqual(len(operations), 56, "新增接口后请在 mediankb/openapi_docs.py 补充中文说明")
+        self.assertEqual(len(operations), 88, "新增接口后请在 mediankb/openapi_docs.py 补充中文说明")
         self.assertEqual(set(operations), set(API_DOCS), "openapi_docs.py 与实际路由不一致")
         for key, operation in operations.items():
             with self.subTest(operation=key):
@@ -45,7 +45,7 @@ class ApiDocsTests(unittest.TestCase):
                 property_count += 1
                 with self.subTest(schema=schema_name, property=prop_name):
                     self.assertTrue(CJK.search(prop_schema.get("description", "")), (schema_name, prop_name))
-        self.assertEqual(property_count, 340, "请求 / 响应模型字段新增后请补充中文说明")
+        self.assertEqual(property_count, 474, "请求 / 响应模型字段新增后请补充中文说明")
         request_body_count = 0
         for key, operation in operations.items():
             request_body = operation.get("requestBody")
@@ -59,7 +59,7 @@ class ApiDocsTests(unittest.TestCase):
                     target = schema["components"]["schemas"][ref.rsplit("/", 1)[-1]] if ref else media["schema"]
                     for prop_name in target.get("properties", {}):
                         self.assertIn(f"`{prop_name}`", request_body["description"])
-        self.assertEqual(request_body_count, 24, "有请求体的接口应生成 Request body 字段说明")
+        self.assertEqual(request_body_count, 36, "有请求体的接口应生成 Request body 字段说明")
         # Spot-check the docs users see on /docs
         self.assertEqual(operations[("GET", "/api/meta")]["summary"], "获取服务元信息")
         self.assertEqual(operations[("POST", "/api/workspace/{workspace_id}/knowledge/{knowledge_id}/generate-questions")]["summary"], "AI 生成关联问题")

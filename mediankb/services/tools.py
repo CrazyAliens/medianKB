@@ -21,6 +21,7 @@ from ..core.tools import (
     MCP_TRANSPORTS,
     TOOL_TYPES,
 )
+from ..core.url_safety import UnsafeUrlError, check_outbound_url
 from ..errors import ServiceError
 from ..models import ToolConfig, ToolFolder
 from ..schemas import ToolFolderIn, ToolImportIn, ToolIn, ToolUpdate
@@ -72,6 +73,10 @@ def _validate_url(value: str, label: str) -> None:
         raise ServiceError(422, f"{label}过长", "invalid_tool_config")
     if not _is_http_url(value):
         raise ServiceError(422, f"{label}必须是 http:// 或 https:// 开头的完整地址", "invalid_tool_config")
+    try:
+        check_outbound_url(value, label=label)
+    except UnsafeUrlError as exc:
+        raise ServiceError(422, str(exc), "unsafe_tool_url") from exc
 
 
 def sanitize_config(tool_type: str, raw: dict[str, Any] | None) -> dict[str, Any]:

@@ -18,8 +18,10 @@ from ..schemas import (
     VectorizeIn,
 )
 from ..services import knowledge as service
+from ..services import auth as auth_service
 from ..services import model_configs as model_config_service
-from .deps import _check_workspace, get_embedder, get_session, get_settings, resolve_kb_embedder
+from ..services import resource_grants as resource_grant_service
+from .deps import _check_workspace, acl_filter_ids, get_embedder, get_session, get_settings, resolve_kb_embedder
 
 router = APIRouter(tags=["knowledge"])
 
@@ -28,6 +30,9 @@ router = APIRouter(tags=["knowledge"])
 def list_knowledge(workspace_id: str, request: Request, session: Session = Depends(get_session)):
     _check_workspace(workspace_id)
     items = service.list_knowledge(session)
+    allowed = acl_filter_ids(request, session, "knowledge")
+    if allowed is not None:
+        items = [item for item in items if item.get("id") in allowed]
     return {"items": items, "total": len(items)}
 
 
@@ -53,6 +58,23 @@ def create_knowledge(
         max_files_per_upload=payload.max_files_per_upload,
         max_file_size_mb=payload.max_file_size_mb,
     )
+    user_info = getattr(request.state, "user", None)
+    settings = getattr(request.app.state, "settings", None)
+    if (
+        settings is not None
+        and getattr(settings, "auth_enabled", False)
+        and user_info
+        and not auth_service.is_full_admin(getattr(request.state, "permissions", []) or [])
+    ):
+        # A restricted creator gets manage access to the KB they just created.
+        resource_grant_service.create_grant(
+            session,
+            subject_type="user",
+            subject_id=user_info["id"],
+            resource_type="knowledge",
+            resource_id=knowledge.id,
+            level="manage",
+        )
     return service.knowledge_summary(session, knowledge)
 
 
@@ -90,6 +112,7 @@ def update_knowledge(
 @router.delete("/workspace/{workspace_id}/knowledge/{knowledge_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_knowledge(workspace_id: str, knowledge_id: str, session: Session = Depends(get_session)):
     _check_workspace(workspace_id)
+    resource_grant_service.delete_resource_grants(session, resource_type="knowledge", resource_id=knowledge_id)
     service.delete_knowledge(session, knowledge_id)
 
 

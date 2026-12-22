@@ -279,6 +279,7 @@ def agent_chat(
     embedder_resolver: Callable[[str], Embedder] | None = None,
     llm: LLMClient | None = None,
     include_context: bool = False,
+    conversation_id: str | None = None,
 ) -> dict[str, Any]:
     """Answer one question with the simple agent's prompts / linked KBs / history."""
     started = time.perf_counter()
@@ -326,13 +327,15 @@ def agent_chat(
         messages.append({"role": "system", "content": system_text})
     history_count = cfg["history_count"]
     if history_count > 0:
+        history_query = select(ChatRecord).where(
+            ChatRecord.app_id == app.id,
+            ChatRecord.answer.is_not(None),
+            ChatRecord.answer_status == "answered",
+        )
+        if conversation_id:
+            history_query = history_query.where(ChatRecord.conversation_id == conversation_id)
         prior = session.scalars(
-            select(ChatRecord)
-            .where(
-                ChatRecord.app_id == app.id,
-                ChatRecord.answer.is_not(None),
-                ChatRecord.answer_status == "answered",
-            )
+            history_query
             .order_by(ChatRecord.create_time.desc(), ChatRecord.id.desc())
             .limit(history_count)
         ).all()
@@ -365,6 +368,7 @@ def agent_chat(
     elapsed_ms = round((time.perf_counter() - started) * 1000, 3)
     record = ChatRecord(
         app_id=app.id,
+        conversation_id=conversation_id,
         question=question,
         answer=answer,
         answer_status=answer_status,

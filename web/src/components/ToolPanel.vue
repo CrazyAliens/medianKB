@@ -5,7 +5,18 @@ import ModalDialog from './ModalDialog.vue'
 import ToolIcon from './ToolIcon.vue'
 import UiIcon from './UiIcon.vue'
 
+const props = defineProps({
+  permissions: { type: Array, default: () => [] },
+})
 const emit = defineEmits(['toast'])
+function canTool(key) {
+  return props.permissions.includes('*') || props.permissions.includes(key)
+}
+function canAddMenu(key) {
+  if (key === 'import') return canTool('tools.import')
+  if (key === 'folder') return canTool('tools.edit')
+  return canTool('tools.create')
+}
 
 // "添加工具" dropdown: six Dify entry types + 添加文件夹 at the bottom.
 const ADD_MENU = [
@@ -385,7 +396,7 @@ async function doImport() {
         </p>
       </div>
 
-      <div class="tool-add-wrap" @click.stop>
+      <div v-if="canTool('tools.create') || canTool('tools.import') || canTool('tools.edit')" class="tool-add-wrap" @click.stop>
         <button class="tool-add-btn" :class="{ open: addMenuOpen }" @click="addMenuOpen = !addMenuOpen">
           <ToolIcon type="tool" :size="34" />
           <span class="tool-add-text"><b>添加工具</b><small>脚本工具或工作流工具</small></span>
@@ -393,8 +404,8 @@ async function doImport() {
         </button>
         <div v-if="addMenuOpen" class="tool-add-menu" role="menu">
           <template v-for="m in ADD_MENU" :key="m.key">
-            <div v-if="m.key === 'folder'" class="tool-add-divider"></div>
-            <button class="tool-add-item" role="menuitem" :title="m.desc" @click="menuAction(m.key)">
+            <div v-if="m.key === 'folder' && canAddMenu('folder')" class="tool-add-divider"></div>
+            <button v-if="canAddMenu(m.key)" class="tool-add-item" role="menuitem" :title="m.desc" @click="menuAction(m.key)">
               <ToolIcon :type="m.key" :size="30" />
               <span>{{ m.label }}</span>
             </button>
@@ -417,9 +428,9 @@ async function doImport() {
             <span class="tf-name" :title="f.name">{{ f.name }}</span>
             <span class="tf-count">{{ f.tool_count }}</span>
           </button>
-          <button class="tf-del" title="删除文件夹" @click="openDeleteFolder(f)">×</button>
+          <button v-if="canTool('tools.edit')" class="tf-del" title="删除文件夹" @click="openDeleteFolder(f)">×</button>
         </div>
-        <button class="tool-folder-add" @click="openFolderCreate">＋ 添加文件夹</button>
+        <button v-if="canTool('tools.edit')" class="tool-folder-add" @click="openFolderCreate">＋ 添加文件夹</button>
       </aside>
 
       <section class="tool-main">
@@ -470,10 +481,10 @@ async function doImport() {
           <code>{{ row.secret_hint }}</code>
           <span class="tiny">加密保存</span>
         </div>
-        <div class="provider-actions">
-          <button class="btn small" @click="toggleEnabled(row)">{{ row.enabled ? '停用' : '启用' }}</button>
-          <button class="btn small" @click="openEdit(row)">编辑</button>
-          <button class="btn small danger" @click="modal = { type: 'delete', row }">删除</button>
+        <div v-if="canTool('tools.edit') || canTool('tools.delete')" class="provider-actions">
+          <button v-if="canTool('tools.edit')" class="btn small" @click="toggleEnabled(row)">{{ row.enabled ? '停用' : '启用' }}</button>
+          <button v-if="canTool('tools.edit')" class="btn small" @click="openEdit(row)">编辑</button>
+          <button v-if="canTool('tools.delete')" class="btn small danger" @click="modal = { type: 'delete', row }">删除</button>
         </div>
       </article>
     </div>

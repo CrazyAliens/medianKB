@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api, STATUS_BADGE, STATUS_LABEL } from '../api'
 import ModalDialog from './ModalDialog.vue'
+import AgentApiDialog from './AgentApiDialog.vue'
 import UiIcon from './UiIcon.vue'
 
 const props = defineProps({
@@ -9,7 +10,7 @@ const props = defineProps({
   kbs: { type: Array, default: () => [] },
   meta: { type: Object, default: null },
 })
-const emit = defineEmits(['back', 'changed', 'toast'])
+const emit = defineEmits(['back', 'changed', 'toast', 'edit-workflow'])
 
 function hydrate(row) {
   const copy = JSON.parse(JSON.stringify(row))
@@ -21,9 +22,13 @@ function hydrate(row) {
   return copy
 }
 
-const tab = ref('settings')
+// 高级智能体的「设置」就是工作流编排画布（由 AgentView 切换），详情页从概览开始。
+const tab = ref(props.agent.app_type === 'agent' ? 'overview' : 'settings')
 const app = ref(hydrate(props.agent))
 const busy = ref(false)
+const apiDialogOpen = ref(false)
+const workflowInfo = ref(null)
+const isAdvanced = computed(() => app.value.app_type === 'agent')
 const llmConfigs = ref([])
 const allTools = ref([])
 const otherApps = ref([])
@@ -62,6 +67,19 @@ const llmLabel = computed(() => {
 })
 
 const kbNames = computed(() => settings.value.knowledge_ids.map((id) => kbName(id)))
+const workflowKbIds = computed(() => {
+  const ids = new Set()
+  for (const node of workflowInfo.value?.nodes || []) {
+    if (node.type === 'kb_search') {
+      for (const id of node.data?.knowledge_ids || []) ids.add(id)
+    }
+  }
+  return [...ids]
+})
+const displayKbNames = computed(() => {
+  const ids = new Set([...(settings.value.knowledge_ids || []), ...workflowKbIds.value])
+  return [...ids].map((id) => kbName(id))
+})
 
 const openingParts = computed(() => {
   const raw = String(settings.value.opening_remarks || '').replace(/\r\n/g, '\n').trim()
@@ -163,9 +181,20 @@ async function loadLogs() {
   }
 }
 
+async function loadWorkflowInfo() {
+  if (!isAdvanced.value) return
+  try {
+    const data = await api.getAgentWorkflow(app.value.id)
+    workflowInfo.value = data.definition || null
+  } catch {
+    workflowInfo.value = null
+  }
+}
+
 onMounted(() => {
   loadRefs()
   loadLogs()
+  loadWorkflowInfo()
 })
 watch(tab, (value) => {
   if (value === 'logs') loadLogs()
@@ -212,6 +241,10 @@ async function save() {
   } finally {
     busy.value = false
   }
+}
+
+function openChatWindow() {
+  window.open(`${window.location.origin}${window.location.pathname}#/chat/${encodeURIComponent(app.value.id)}`, '_blank')
 }
 
 async function togglePublish() {
@@ -277,9 +310,11 @@ async function sendPreview(text) {
       <span class="agent-editor-top-ico"><UiIcon name="bot" :size="18" /></span>
       <div class="agent-editor-top-titles">
         <div class="agent-editor-name">{{ app.name || '未命名智能体' }}</div>
-        <div class="tiny">简易智能体 · {{ app.published ? '已发布' : '未发布' }}</div>
+        <div class="tiny">{{ isAdvanced ? '高级智能体' : '简易智能体' }} · {{ app.published ? '已发布' : '未发布' }}</div>
       </div>
       <div class="agent-editor-top-actions">
+        <button class="btn" @click="openChatWindow"><UiIcon name="message" :size="14" /> 去对话</button>
+        <button class="btn" @click="apiDialogOpen = true"><UiIcon name="link" :size="14" /> API 访问</button>
         <button class="btn" :disabled="busy" @click="save">保存</button>
         <button class="btn primary" :disabled="busy" @click="togglePublish">{{ app.published ? '取消发布' : '发布' }}</button>
       </div>
@@ -290,7 +325,10 @@ async function sendPreview(text) {
         <button class="agent-nav-item" :class="{ active: tab === 'overview' }" @click="tab = 'overview'">
           <span class="agent-nav-ico"><UiIcon name="grid" :size="15" /></span> 概览
         </button>
-        <button class="agent-nav-item" :class="{ active: tab === 'settings' }" @click="tab = 'settings'">
+        <button v-if="isAdvanced" class="agent-nav-item" @click="emit('edit-workflow')">
+          <span class="agent-nav-ico"><UiIcon name="settings" :size="15" /></span> 设置
+        </button>
+        <button v-else class="agent-nav-item" :class="{ active: tab === 'settings' }" @click="tab = 'settings'">
           <span class="agent-nav-ico"><UiIcon name="settings" :size="15" /></span> 设置
         </button>
         <button class="agent-nav-item" :class="{ active: tab === 'logs' }" @click="tab = 'logs'">
@@ -310,17 +348,23 @@ async function sendPreview(text) {
             </div>
             <div class="glass-card agent-overview-card">
               <span class="tiny">类型与状态</span>
-              <b>简易智能体 · {{ app.published ? '已发布' : '未发布' }}</b>
+              <b>{{ isAdvanced ? '高级智能体' : '简易智能体' }} · {{ app.published ? '已发布' : '未发布' }}</b>
               <p class="tiny">发布时间：{{ fmtDateTime(app.publish_time) }}</p>
+            </div>
+            <div v-if="isAdvanced" class="glass-card agent-overview-card">
+              <span class="tiny">工作流编排</span>
+              <b>{{ workflowInfo ? `${(workflowInfo.nodes || []).length} 个节点 · ${(workflowInfo.edges || []).length} 条连线` : '尚未保存工作流' }}</b>
+              <p class="tiny">检索、判断、AI 对话与回复节点都在画布中编排</p>
+              <button class="btn small" @click="emit('edit-workflow')"><UiIcon name="route" :size="13" /> 进入工作流编排</button>
             </div>
             <div class="glass-card agent-overview-card">
               <span class="tiny">AI 模型</span>
               <b>{{ llmLabel }}</b>
-              <p class="tiny">可在「设置」里为该智能体单独选择模型</p>
+              <p class="tiny">{{ isAdvanced ? '在「设置」的工作流 AI 对话节点中选择模型' : '可在「设置」里为该智能体单独选择模型' }}</p>
             </div>
             <div class="glass-card agent-overview-card">
               <span class="tiny">关联知识库</span>
-              <b>{{ kbNames.length ? kbNames.join('、') : '未关联' }}</b>
+              <b>{{ displayKbNames.length ? displayKbNames.join('、') : '未关联' }}</b>
               <p class="tiny">检索模式 {{ app.mode }} · top_k {{ app.top_k }}</p>
             </div>
             <div class="glass-card agent-overview-card">
@@ -337,7 +381,7 @@ async function sendPreview(text) {
         </div>
 
         <!-- settings -->
-        <div v-else-if="tab === 'settings'" class="agent-settings-layout">
+        <div v-else-if="tab === 'settings' && !isAdvanced" class="agent-settings-layout">
           <div class="agent-form-pane">
             <section class="agent-section glass-card">
               <h3 class="agent-section-title">基本信息</h3>
@@ -606,5 +650,12 @@ async function sendPreview(text) {
         </span>
       </label>
     </ModalDialog>
+
+    <AgentApiDialog
+      v-if="apiDialogOpen"
+      :agent="app"
+      @close="apiDialogOpen = false"
+      @toast="(t) => emit('toast', t)"
+    />
   </div>
 </template>

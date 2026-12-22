@@ -92,6 +92,12 @@ def init_database(engine: Engine) -> None:
                 connection.execute(text("ALTER TABLE studio_app ADD COLUMN published BOOLEAN NOT NULL DEFAULT 0"))
             if "publish_time" not in app_columns:
                 connection.execute(text("ALTER TABLE studio_app ADD COLUMN publish_time DATETIME"))
+            if "api_key_cipher" not in app_columns:
+                connection.execute(text("ALTER TABLE studio_app ADD COLUMN api_key_cipher BLOB"))
+            if "api_key_hint" not in app_columns:
+                connection.execute(
+                    text("ALTER TABLE studio_app ADD COLUMN api_key_hint VARCHAR(32) NOT NULL DEFAULT ''")
+                )
             connection.execute(
                 text("CREATE INDEX IF NOT EXISTS ix_studio_app_folder_id ON studio_app (folder_id)")
             )
@@ -101,12 +107,48 @@ def init_database(engine: Engine) -> None:
             with engine.begin() as connection:
                 connection.execute(text("ALTER TABLE chat_record ADD COLUMN app_id VARCHAR(36)"))
                 connection.execute(text("CREATE INDEX IF NOT EXISTS ix_chat_record_app_id ON chat_record (app_id)"))
+        if "conversation_id" not in chat_columns:
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE chat_record ADD COLUMN conversation_id VARCHAR(36)"))
+                connection.execute(
+                    text("CREATE INDEX IF NOT EXISTS ix_chat_record_conversation_id ON chat_record (conversation_id)")
+                )
     # v0.17.0: related questions per paragraph (生成问题 / 手动编辑).
     if "paragraph" in tables:
         paragraph_columns = {column["name"] for column in inspector.get_columns("paragraph")}
         if "questions" not in paragraph_columns:
             with engine.begin() as connection:
                 connection.execute(text("ALTER TABLE paragraph ADD COLUMN questions JSON NOT NULL DEFAULT '[]'"))
+    # v0.19: user_session switched from opaque tokens (id = sha256(token)) to
+    # refresh-token families (id = stable session id, refresh_hash = sha256(refresh)).
+    # Old rows cannot be reused; drop and recreate so everyone logs in again.
+    if "user_session" in tables:
+        session_columns = {column["name"] for column in inspector.get_columns("user_session")}
+        if "refresh_hash" not in session_columns:
+            models.UserSession.__table__.drop(bind=engine, checkfirst=True)
+            models.UserSession.__table__.create(bind=engine)
+    # v0.21: per-resource action sets on resource_grant (NULL = legacy level row).
+    if "resource_grant" in tables:
+        grant_columns = {column["name"] for column in inspector.get_columns("resource_grant")}
+        if "actions" not in grant_columns:
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE resource_grant ADD COLUMN actions JSON"))
+    # v0.25: forced password change flag for default-password bootstrap admin.
+    if "app_user" in tables:
+        user_columns = {column["name"] for column in inspector.get_columns("app_user")}
+        if "must_change_password" not in user_columns:
+            with engine.begin() as connection:
+                connection.execute(
+                    text("ALTER TABLE app_user ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT 0")
+                )
+    # v0.24: explicit flag for the protected 系统管理员 role (replaces heuristics).
+    if "app_role" in tables:
+        role_columns = {column["name"] for column in inspector.get_columns("app_role")}
+        if "is_system_admin" not in role_columns:
+            with engine.begin() as connection:
+                connection.execute(
+                    text("ALTER TABLE app_role ADD COLUMN is_system_admin BOOLEAN NOT NULL DEFAULT 0")
+                )
 
 
 def session_scope(factory: sessionmaker[Session]) -> Iterator[Session]:

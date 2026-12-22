@@ -27,6 +27,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from .url_safety import UnsafeUrlError, urlopen_safe
+
 CHAT_STYLES = ("openai", "anthropic", "gemini", "none")
 EMBED_STYLES = ("openai", "openai_multimodal", "gemini", "builtin", "none")
 
@@ -296,11 +298,13 @@ def _post_json(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urlopen_safe(request, timeout=timeout) as response:
             body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
         raise LLMError(f"{label} 返回 HTTP {exc.code}：{detail}") from exc
+    except UnsafeUrlError as exc:
+        raise LLMError(str(exc)) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise LLMError(f"无法连接 {label} 服务：{exc}") from exc
     try:

@@ -177,10 +177,127 @@ class ChatRecord(Base):
     citations: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     knowledge_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     app_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     search_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="hybrid")
     llm_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
     elapsed_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     create_time: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False, index=True)
+
+
+class AgentConversation(TimestampMixin, Base):
+    """One chat conversation in an agent's standalone chat window.
+
+    Chat records carry ``conversation_id``; a conversation's title is taken
+    from its first question and its ``update_time`` tracks the latest message.
+    """
+
+    __tablename__ = "agent_conversation"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    app_id: Mapped[str] = mapped_column(
+        ForeignKey("studio_app.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+
+
+class Role(TimestampMixin, Base):
+    """A role: a named set of console permission keys. ``["*"]`` = everything."""
+
+    __tablename__ = "app_role"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    description: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    permissions: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    builtin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # v0.24: explicit marker for the protected 系统管理员 role (unique account).
+    is_system_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class User(TimestampMixin, Base):
+    """A console user account; passwords are stored as PBKDF2 hashes only."""
+
+    __tablename__ = "app_user"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    username: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    password_hash: Mapped[str] = mapped_column(String(300), nullable=False)
+    email: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    phone: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    role_id: Mapped[str | None] = mapped_column(
+        ForeignKey("app_role.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="system")
+    # v0.25 (F-09): true for a freshly bootstrapped admin created with the default weak password.
+    must_change_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_login_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class UserSession(Base):
+    """Refresh-token session family (v0.19 JWT access + refresh).
+
+    ``id`` is a stable session id embedded in access JWTs as the ``sid`` claim.
+    The raw refresh token is never stored: keys are looked up by
+    ``refresh_hash = sha256(refresh_token)`` and rotate on every refresh.
+    """
+
+    __tablename__ = "user_session"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    refresh_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class ResourceGrant(TimestampMixin, Base):
+    """Resource-level ACL grant: a role or user gets view/manage on an agent or KB.
+
+    ``resource_id == "*"`` grants every resource of that type. Full
+    administrators (roles holding every permission key) bypass these grants.
+    """
+
+    __tablename__ = "resource_grant"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    subject_type: Mapped[str] = mapped_column(String(16), nullable=False)  # role | user
+    subject_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    resource_type: Mapped[str] = mapped_column(String(24), nullable=False, index=True)  # agent | knowledge
+    resource_id: Mapped[str] = mapped_column(String(36), nullable=False)  # specific id or '*'
+    level: Mapped[str] = mapped_column(String(16), nullable=False, default="view")  # view | manage
+    # v0.21: per-resource action list, e.g. ["agents.view", "agents.chat"].
+    # NULL on rows created before v0.21 (migrated from ``level`` at startup).
+    actions: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+
+
+class AuditLog(Base):
+    """Security audit trail: logins, user / role / grant / password changes."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    username: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    action: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    target_type: Mapped[str] = mapped_column(String(24), nullable=False, default="")
+    target_id: Mapped[str] = mapped_column(String(36), nullable=False, default="")
+    summary: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    ip: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    detail: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, index=True)
+
+
+class SchemaMeta(Base):
+    """Tiny key/value table for one-time data migrations (e.g. permission schema)."""
+
+    __tablename__ = "schema_meta"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200), nullable=False, default="")
 
 
 class ProviderCredential(TimestampMixin, Base):
@@ -217,6 +334,22 @@ class KbWorkflow(TimestampMixin, Base):
     definition: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
 
+class AgentWorkflow(TimestampMixin, Base):
+    """MaxKB-style workflow canvas definition for one advanced agent.
+
+    Only apps with ``app_type == "agent"`` use it. The definition holds the
+    authored plan: nodes (id / type / position / data), edges and the last
+    viewport. The execution engine is not part of the runtime yet.
+    """
+
+    __tablename__ = "agent_workflow"
+
+    app_id: Mapped[str] = mapped_column(
+        ForeignKey("studio_app.id", ondelete="CASCADE"), primary_key=True
+    )
+    definition: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+
 class StudioApp(TimestampMixin, Base):
     """A lightweight studio application bound to one knowledge base.
 
@@ -242,6 +375,9 @@ class StudioApp(TimestampMixin, Base):
     settings: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     publish_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # v0.18: 对外 API 访问 —— 外部应用用每个智能体自己的 API Key 调用已发布的智能体
+    api_key_cipher: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    api_key_hint: Mapped[str] = mapped_column(String(32), nullable=False, default="")
 
 
 class AgentFolder(TimestampMixin, Base):

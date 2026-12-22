@@ -8,8 +8,12 @@ import UiIcon from './UiIcon.vue'
 const props = defineProps({
   providers: { type: Array, default: () => [] },
   meta: { type: Object, default: null },
+  permissions: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['toast', 'changed'])
+function canModel(key) {
+  return props.permissions.includes('*') || props.permissions.includes(key)
+}
 
 const CATEGORY_ICONS = {
   llm: 'message', embedding: 'calculator', rerank: 'arrows-up-down', asr: 'mic', tts: 'volume',
@@ -260,7 +264,7 @@ async function confirmDelete() {
           按模型类型分别配置厂商、模型名称、API URL 与 API Key；大语言模型 / 向量模型的「当前使用」会直接驱动对话与检索。
         </p>
       </div>
-      <button class="btn primary" @click="openCreate">＋ 添加模型</button>
+      <button v-if="canModel('models.create')" class="btn primary" @click="openCreate">＋ 添加模型</button>
     </div>
 
     <div class="studio-toolbar">
@@ -335,11 +339,11 @@ async function confirmDelete() {
         </div>
         <div v-if="!row.runtime" class="provider-note">该类型仅登记配置，调用能力将在后续版本接入。</div>
 
-        <div class="provider-actions">
-          <button v-if="row.runtime && row.enabled && !row.is_active" class="btn small primary" @click="setCurrent(row)">设为当前</button>
-          <button class="btn small" @click="toggleEnabled(row)">{{ row.enabled ? '停用' : '启用' }}</button>
-          <button class="btn small" @click="openEdit(row)">编辑</button>
-          <button class="btn small danger" @click="modal = { type: 'delete', row }">删除</button>
+        <div v-if="canModel('models.edit') || canModel('models.delete')" class="provider-actions">
+          <button v-if="canModel('models.edit') && row.runtime && row.enabled && !row.is_active" class="btn small primary" @click="setCurrent(row)">设为当前</button>
+          <button v-if="canModel('models.edit')" class="btn small" @click="toggleEnabled(row)">{{ row.enabled ? '停用' : '启用' }}</button>
+          <button v-if="canModel('models.edit')" class="btn small" @click="openEdit(row)">编辑</button>
+          <button v-if="canModel('models.delete')" class="btn small danger" @click="modal = { type: 'delete', row }">删除</button>
         </div>
       </article>
     </div>

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import MarkdownIt from 'markdown-it'
+import DOMPurify from 'dompurify'
 import { api } from '../api'
 import UiIcon from './UiIcon.vue'
 
@@ -12,6 +13,13 @@ const emit = defineEmits(['back', 'toast', 'changed'])
 
 // html:false escapes raw HTML in uploaded Markdown (no XSS via v-html).
 const md = new MarkdownIt({ html: false, breaks: true, linkify: false, typographer: false })
+// Defence in depth: even if markdown-it ever lets markup through, v-html only
+// receives DOMPurify's allow-listed HTML (no scripts / event handlers / styles).
+const PURIFY_CONFIG = {
+  USE_PROFILES: { html: true },
+  FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'option', 'iframe', 'object', 'embed', 'link', 'meta'],
+  FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick'],
+}
 
 const items = ref([])
 const loading = ref(true)
@@ -52,7 +60,7 @@ watch(() => props.doc?.id, () => {
 })
 
 function renderMarkdown(text) {
-  return md.render(String(text || ''))
+  return DOMPurify.sanitize(md.render(String(text || '')), PURIFY_CONFIG)
 }
 
 function scrollToParagraph(p) {

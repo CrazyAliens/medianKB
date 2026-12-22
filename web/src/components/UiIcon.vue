@@ -65,6 +65,14 @@ const icons = {
   route: '<circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M8.2 6H14a3.5 3.5 0 0 1 0 7h-4a3.5 3.5 0 0 0 0 7h5.8"/>',
   'help-circle': '<circle cx="12" cy="12" r="9"/><path d="M9.3 9.1a2.8 2.8 0 1 1 4.6 2.2c-.9.7-1.4 1.2-1.4 2.2"/><circle cx="12" cy="17.2" r="0.9" fill="currentColor" stroke="none"/>',
   'letter-t': '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8.5 8.5h7M12 8.5v7"/>',
+  form: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  braces: '<path d="M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v6a2 2 0 0 0 2 2h1"/><path d="M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v6a2 2 0 0 1-2 2h-1"/>',
+  merge: '<path d="M4 5h5l4 7h7"/><path d="M17 8l3 4-3 4"/><path d="M4 19h5l2-3.5"/>',
+  filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
+  wrench: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2-2z"/>',
+  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  shield: '<path d="M12 3l7 3v5c0 4.5-2.8 8.1-7 10-4.2-1.9-7-5.5-7-10V6z"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
 }
 
 const body = computed(() => icons[props.name] || icons.dot)

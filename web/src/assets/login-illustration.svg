@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 820" fill="none">
+  <defs>
+    <radialGradient id="gCyan" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#38bdf8" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gBlue" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#4f7dff" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#4f7dff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gViolet" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#9d6bff" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#9d6bff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gCore" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#7fe3ff" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#7fe3ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="720" y2="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7fe3ff"/>
+      <stop offset=".5" stop-color="#7b9dff"/>
+      <stop offset="1" stop-color="#b08bff"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="176" y1="246" x2="544" y2="482" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".22"/>
+      <stop offset=".55" stop-color="#ffffff" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#7fd8ff" stop-opacity=".13"/>
+    </linearGradient>
+    <linearGradient id="chip" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".20"/>
+      <stop offset="1" stop-color="#9ed8ff" stop-opacity=".06"/>
+    </linearGradient>
+    <linearGradient id="core" x1="300" y1="300" x2="420" y2="432" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#72e3ff"/>
+      <stop offset=".5" stop-color="#4f8dff"/>
+      <stop offset="1" stop-color="#9a79ff"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.32" cy="0.28" r="0.75">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".55"/>
+      <stop offset=".5" stop-color="#ffffff" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.4" fill="#c7e4ff" fill-opacity=".22"/>
+    </pattern>
+    <filter id="glow" x="-200%" y="-200%" width="500%" height="500%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+
+  <!-- orbits -->
+  <g fill="none" stroke="url(#line)">
+    <ellipse cx="360" cy="360" rx="310" ry="112" transform="rotate(-16 360 360)" stroke-width="1.4" opacity=".55"/>
+    <ellipse cx="360" cy="360" rx="248" ry="86" transform="rotate(22 360 360)" stroke-width="1.4" opacity=".4" stroke-dasharray="2 9"/>
+    <ellipse cx="360" cy="360" rx="188" ry="62" transform="rotate(-34 360 360)" stroke-width="1.3" opacity=".36"/>
+    <ellipse cx="360" cy="360" rx="336" ry="124" transform="rotate(8 360 360)" stroke-width="1" opacity=".2"/>
+  </g>
+
+  <!-- orbit nodes -->
+  <g>
+    <circle cx="658" cy="275" r="16" fill="#5fe1ff" opacity=".35" filter="url(#glow)"/>
+    <circle cx="658" cy="275" r="5" fill="#c9f4ff"/>
+    <circle cx="62" cy="445" r="14" fill="#6ea5ff" opacity=".35" filter="url(#glow)"/>
+    <circle cx="62" cy="445" r="4.5" fill="#cfe2ff"/>
+    <circle cx="391" cy="468" r="14" fill="#8b8cff" opacity=".32" filter="url(#glow)"/>
+    <circle cx="391" cy="468" r="5.5" fill="#e2e0ff"/>
+    <circle cx="329" cy="252" r="12" fill="#5fe1ff" opacity=".3" filter="url(#glow)"/>
+    <circle cx="329" cy="252" r="4" fill="#c9f4ff"/>
+    <circle cx="505" cy="148" r="2.5" fill="#9fe6ff" opacity=".8"/>
+    <circle cx="160" cy="250" r="2" fill="#b7c8ff" opacity=".7"/>
+    <circle cx="540" cy="640" r="2.6" fill="#c4b5ff" opacity=".8"/>
+    <circle cx="120" cy="520" r="2" fill="#9fe6ff" opacity=".6"/>
+  </g>
+
+  <!-- connectors -->
+  <g fill="none" stroke="url(#line)" stroke-width="1.3" stroke-linecap="round">
+    <path d="M658 275 L528 302" opacity=".4"/>
+    <path d="M62 445 L176 414" opacity=".38"/>
+    <path d="M391 468 L386 482" opacity=".42"/>
+    <path d="M329 252 L340 246" opacity=".42"/>
+    <path d="M391 468 C470 480 520 520 548 548" opacity=".25"/>
+    <path d="M329 252 C260 236 205 222 182 206" opacity=".25"/>
+  </g>
+
+  <!-- main glass window -->
+  <g>
+    <rect x="176" y="246" width="368" height="236" rx="28" fill="url(#glass)" stroke="#ffffff" stroke-opacity=".3" stroke-width="1.5"/>
+    <circle cx="204" cy="274" r="4" fill="#6fe3ff"/>
+    <circle cx="219" cy="274" r="4" fill="#8fa9ff" opacity=".85"/>
+    <circle cx="234" cy="274" r="4" fill="#b58cff" opacity=".85"/>
+    <rect x="454" y="268" width="66" height="12" rx="6" fill="#ffffff" fill-opacity=".12"/>
+    <circle cx="473" cy="274" r="2" fill="#9fe6ff"/>
+    <circle cx="487" cy="274" r="2" fill="#9fe6ff" opacity=".6"/>
+    <circle cx="501" cy="274" r="2" fill="#9fe6ff" opacity=".35"/>
+  </g>
+
+  <!-- AI core -->
+  <g>
+    <circle cx="360" cy="364" r="132" fill="url(#gCore)" filter="url(#blur)"/>
+    <circle cx="360" cy="364" r="92" stroke="url(#line)" stroke-width="1.4" stroke-dasharray="4 7" opacity=".7"/>
+    <circle cx="360" cy="364" r="78" stroke="#9fe9ff" stroke-opacity=".2" stroke-width="1"/>
+    <circle cx="360" cy="364" r="58" fill="url(#core)"/>
+    <circle cx="360" cy="364" r="58" fill="url(#shine)"/>
+    <path d="M360 334 L370.5 361.5 L398 372 L370.5 382.5 L360 410 L349.5 382.5 L322 372 L349.5 361.5 Z" fill="#ffffff" fill-opacity=".96"/>
+    <circle cx="409" cy="406" r="4" fill="#ffffff" opacity=".9"/>
+    <circle cx="311" cy="330" r="2.4" fill="#ffffff" opacity=".7"/>
+  </g>
+
+  <!-- floating chips -->
+  <g transform="translate(34 150) rotate(-7)">
+    <rect width="186" height="58" rx="16" fill="url(#chip)" stroke="#ffffff" stroke-opacity=".3" stroke-width="1.3"/>
+    <rect x="14" y="13" width="32" height="32" rx="9" fill="#5fe1ff" fill-opacity=".16"/>
+    <path d="M22 25c3-1.4 5.6-1.7 8-1v14c-2.4-.7-5-.4-8 1V25zm0 0c3-1.4 5.6-1.7 8-1m8 15c2.4-.7 5-.4 8 1V25c-3-1.4-5.6-1.7-8-1m0 0v14" stroke="#9feaff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="58" y="36" font-size="18" font-family="'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif" fill="#eaf5ff" letter-spacing="1">知识库</text>
+  </g>
+
+  <g transform="translate(506 210) rotate(8)">
+    <rect width="180" height="58" rx="16" fill="url(#chip)" stroke="#ffffff" stroke-opacity=".3" stroke-width="1.3"/>
+    <rect x="14" y="13" width="32" height="32" rx="9" fill="#8a7dff" fill-opacity=".22"/>
+    <path d="M23 23h18a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-7l-5 4v-4h-6a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4z" stroke="#b9b0ff" stroke-width="1.6" stroke-linejoin="round"/>
+    <circle cx="29" cy="30" r="1.3" fill="#dcd6ff"/><circle cx="35" cy="30" r="1.3" fill="#dcd6ff"/><circle cx="41" cy="30" r="1.3" fill="#dcd6ff"/>
+    <text x="58" y="36" font-size="18" font-family="'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif" fill="#eaf5ff" letter-spacing="1">智能体</text>
+  </g>
+
+  <g transform="translate(44 566) rotate(6)">
+    <rect width="186" height="58" rx="16" fill="url(#chip)" stroke="#ffffff" stroke-opacity=".3" stroke-width="1.3"/>
+    <rect x="14" y="13" width="32" height="32" rx="9" fill="#5fe1ff" fill-opacity=".16"/>
+    <circle cx="25" cy="29" r="3.2" stroke="#9feaff" stroke-width="1.6"/><circle cx="44" cy="29" r="3.2" stroke="#9feaff" stroke-width="1.6"/>
+    <path d="M28 29h4m4 0h5" stroke="#9feaff" stroke-width="1.6" stroke-linecap="round"/>
+    <text x="58" y="36" font-size="18" font-family="'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif" fill="#eaf5ff" letter-spacing="1">工作流</text>
+  </g>
+
+  <g transform="translate(492 548) rotate(-7)">
+    <rect width="180" height="58" rx="16" fill="url(#chip)" stroke="#ffffff" stroke-opacity=".3" stroke-width="1.3"/>
+    <rect x="14" y="13" width="32" height="32" rx="9" fill="#8a7dff" fill-opacity=".22"/>
+    <path d="M31 25l-8 7 8 7M42 25l8 7-8 7M38 23l-4 18" stroke="#c3baff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="58" y="36" font-size="18" font-family="'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif" fill="#eaf5ff" letter-spacing="1">API 输出</text>
+  </g>
+</svg>

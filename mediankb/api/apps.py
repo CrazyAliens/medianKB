@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import secrets
+
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -10,19 +12,32 @@ from ..errors import ServiceError
 from ..models import AgentFolder, Knowledge, ModelConfig, StudioApp, utcnow
 from ..schemas import (
     AgentChatIn,
+    AgentApiAccessOut,
     AgentFolderIn,
     AgentFolderList,
     AgentFolderOut,
+    AgentWorkflowIn,
+    AgentWorkflowOut,
     AppIn,
     AppList,
     AppOut,
     AppUpdate,
     ChatRecordList,
     ChatResponse,
+    AgentConversationDetail,
+    AgentConversationList,
+    AgentConversationOut,
 )
+from ..services import agent_api_keys
+from ..services import agent_conversations as conversation_service
+from ..services import agent_runtime
 from ..services import agents as agent_service
+from ..services import agent_workflows as agent_workflow_service
+from ..services import auth as auth_service
 from ..services import model_configs as model_config_service
+from ..services import resource_grants as resource_grant_service
 from .deps import get_embedder, get_llm, get_session, get_settings, resolve_kb_embedder
+from .deps import acl_filter_ids, require_permission
 from ..config import Settings
 from ..core.embeddings import Embedder
 from ..core.providers import LLMClient
@@ -114,8 +129,11 @@ def _commit(session: Session) -> None:
 
 
 @router.get("/apps", response_model=AppList)
-def list_apps(session: Session = Depends(get_session)):
+def list_apps(request: Request, session: Session = Depends(get_session)):
     rows = list(session.scalars(select(StudioApp).order_by(StudioApp.update_time.desc())).all())
+    allowed = acl_filter_ids(request, session, "agent")
+    if allowed is not None:
+        rows = [row for row in rows if row.id in allowed]
     knowledge_names = dict(session.execute(select(Knowledge.id, Knowledge.name)).all())
     folder_names = dict(session.execute(select(AgentFolder.id, AgentFolder.name)).all())
     items = [_out(session, row, knowledge_names, folder_names) for row in rows]
@@ -123,7 +141,7 @@ def list_apps(session: Session = Depends(get_session)):
 
 
 @router.post("/apps", response_model=AppOut, status_code=status.HTTP_201_CREATED)
-def create_app(payload: AppIn, session: Session = Depends(get_session)):
+def create_app(payload: AppIn, request: Request, session: Session = Depends(get_session)):
     _validate(session, payload)
     data = payload.model_dump()
     raw_settings = dict(data.pop("settings") or {})
@@ -139,6 +157,23 @@ def create_app(payload: AppIn, session: Session = Depends(get_session)):
     row = StudioApp(**data)
     session.add(row)
     _commit(session)
+    user_info = getattr(request.state, "user", None)
+    settings = getattr(request.app.state, "settings", None)
+    if (
+        settings is not None
+        and getattr(settings, "auth_enabled", False)
+        and user_info
+        and not auth_service.is_full_admin(getattr(request.state, "permissions", []) or [])
+    ):
+        # A restricted creator gets manage access to the resource they just created.
+        resource_grant_service.create_grant(
+            session,
+            subject_type="user",
+            subject_id=user_info["id"],
+            resource_type="agent",
+            resource_id=row.id,
+            level="manage",
+        )
     return _out(session, row)
 
 
@@ -148,10 +183,18 @@ def get_app(app_id: str, session: Session = Depends(get_session)):
 
 
 @router.patch("/apps/{app_id}", response_model=AppOut)
-def update_app(app_id: str, payload: AppUpdate, session: Session = Depends(get_session)):
+def update_app(app_id: str, payload: AppUpdate, request: Request, session: Session = Depends(get_session)):
     row = _get(session, app_id)
     _validate(session, payload)
     data = payload.model_dump(exclude_unset=True)
+    if getattr(request.app.state.settings, "auth_enabled", False):
+        # PATCH mixes "edit settings" and "publish / unpublish" → decide by payload.
+        non_publish = any(k != "published" for k in data)
+        publish_changed = "published" in data and bool(data["published"]) != bool(row.published)
+        if non_publish or not data:
+            require_permission(request, session, "agents.edit", resource_type="agent", resource_id=row.id)
+        if "published" in data and (publish_changed or not non_publish):
+            require_permission(request, session, "agents.publish", resource_type="agent", resource_id=row.id)
     if "settings" in data or "knowledge_id" in data:
         incoming = data.pop("settings", None)
         if incoming is not None and not isinstance(incoming, dict):
@@ -183,6 +226,7 @@ def update_app(app_id: str, payload: AppUpdate, session: Session = Depends(get_s
 def delete_app(app_id: str, session: Session = Depends(get_session)):
     row = _get(session, app_id)
     agent_service.detach_agent_references(session, agent_id=row.id)
+    resource_grant_service.delete_resource_grants(session, resource_type="agent", resource_id=row.id)
     session.delete(row)
     _commit(session)
 
@@ -240,6 +284,102 @@ def delete_agent_folder(folder_id: str, session: Session = Depends(get_session))
 
 
 # ----------------------------------------------------------------------- agent chat
+def _embedder_for_kb(request: Request, session: Session, default_embedder: Embedder):
+    def resolve(kid: str) -> Embedder:
+        knowledge = session.get(Knowledge, kid)
+        return resolve_kb_embedder(request, session, knowledge, default_embedder)
+
+    return resolve
+
+
+def _run_simple_agent_chat(
+    row: StudioApp,
+    request: Request,
+    session: Session,
+    settings: Settings,
+    default_embedder: Embedder,
+    default_llm: LLMClient | None,
+    query: str,
+    include_context: bool = False,
+    conversation_id: str | None = None,
+) -> dict:
+    cfg = agent_service.merge_agent_settings(row.settings)
+    llm = default_llm
+    if cfg.get("model_config_id"):
+        model = session.get(ModelConfig, cfg["model_config_id"])
+        if model is None or model.category != "llm" or not model.enabled:
+            raise ServiceError(422, "智能体选择的 AI 模型不可用，请到设置页重新选择", "agent_model_invalid")
+        llm = model_config_service.runtime_llm(
+            settings, model, getattr(request.app.state, "credential_key_path", None)
+        )
+    return agent_service.agent_chat(
+        session,
+        app=row,
+        question=query,
+        settings=settings,
+        embedder=default_embedder,
+        embedder_resolver=_embedder_for_kb(request, session, default_embedder),
+        llm=llm,
+        include_context=include_context,
+        conversation_id=conversation_id,
+    )
+
+
+def _run_advanced_agent_chat(
+    row: StudioApp,
+    request: Request,
+    session: Session,
+    settings: Settings,
+    default_embedder: Embedder,
+    default_llm: LLMClient | None,
+    query: str,
+    include_context: bool = False,
+    conversation_id: str | None = None,
+) -> dict:
+    key_path = getattr(request.app.state, "credential_key_path", None)
+
+    def llm_for_model(model_id: str) -> LLMClient | None:
+        model = session.get(ModelConfig, model_id)
+        if model is None or model.category != "llm" or not model.enabled:
+            raise ServiceError(422, "智能体工作流引用的 AI 模型不可用", "agent_model_invalid")
+        return model_config_service.runtime_llm(settings, model, key_path)
+
+    return agent_runtime.run_advanced_agent(
+        session,
+        app=row,
+        question=query,
+        settings=settings,
+        default_embedder=default_embedder,
+        default_llm=default_llm,
+        embedder_resolver=_embedder_for_kb(request, session, default_embedder),
+        llm_resolver=llm_for_model,
+        include_context=include_context,
+        conversation_id=conversation_id,
+    )
+
+
+def _request_api_key(request: Request) -> str:
+    key = (request.headers.get("x-api-key") or "").strip()
+    if key:
+        return key
+    authorization = request.headers.get("authorization") or ""
+    if authorization.lower().startswith("bearer "):
+        return authorization[7:].strip()
+    return ""
+
+
+def _api_access_out(row: StudioApp, api_key: str | None = None) -> dict:
+    return {
+        "app_id": row.id,
+        "published": bool(row.published),
+        "enabled": bool(row.enabled),
+        "endpoint_url": f"/api/open/agents/{row.id}/chat",
+        "has_key": bool(row.api_key_cipher),
+        "api_key": api_key,
+        "api_key_hint": row.api_key_hint or None,
+    }
+
+
 @router.post("/apps/{app_id}/chat", response_model=ChatResponse)
 def agent_chat(
     app_id: str,
@@ -250,31 +390,24 @@ def agent_chat(
     default_embedder: Embedder = Depends(get_embedder),
     default_llm: LLMClient | None = Depends(get_llm),
 ):
-    """Debug / chat with the simple agent using its saved settings."""
+    """Console chat: runs the advanced workflow or the simple-agent chat."""
     row = _get(session, app_id)
-    cfg = agent_service.merge_agent_settings(row.settings)
-    llm = default_llm
-    if cfg.get("model_config_id"):
-        model = session.get(ModelConfig, cfg["model_config_id"])
-        if model is None or model.category != "llm" or not model.enabled:
-            raise ServiceError(422, "智能体选择的 AI 模型不可用，请到设置页重新选择", "agent_model_invalid")
-        llm = model_config_service.runtime_llm(
-            settings, model, getattr(request.app.state, "credential_key_path", None)
+    conversation_id = payload.conversation_id or None
+    if conversation_id:
+        conversation_service.get_conversation_row(session, row, conversation_id)
+    if row.app_type == "agent":
+        result = _run_advanced_agent_chat(
+            row, request, session, settings, default_embedder, default_llm,
+            payload.query, payload.include_context, conversation_id,
         )
-    def embedder_for_kb(kid: str) -> Embedder:
-        knowledge = session.get(Knowledge, kid)
-        return resolve_kb_embedder(request, session, knowledge, default_embedder)
-
-    return agent_service.agent_chat(
-        session,
-        app=row,
-        question=payload.query,
-        settings=settings,
-        embedder=default_embedder,
-        embedder_resolver=embedder_for_kb,
-        llm=llm,
-        include_context=payload.include_context,
-    )
+    else:
+        result = _run_simple_agent_chat(
+            row, request, session, settings, default_embedder, default_llm,
+            payload.query, payload.include_context, conversation_id,
+        )
+    if conversation_id:
+        conversation_service.touch_conversation(session, row, conversation_id, payload.query)
+    return result
 
 
 @router.get("/apps/{app_id}/chat/records", response_model=ChatRecordList)
@@ -286,3 +419,151 @@ def agent_chat_records(
     _get(session, app_id)
     items = agent_service.list_agent_records(session, app_id, limit=limit)
     return {"items": items, "total": len(items)}
+
+
+@router.get("/apps/{app_id}/workflow", response_model=AgentWorkflowOut)
+def get_agent_workflow(app_id: str, session: Session = Depends(get_session)):
+    """Return the workflow canvas definition of an advanced agent."""
+    row = _get(session, app_id)
+    return agent_workflow_service.get_workflow(session, row)
+
+
+@router.put("/apps/{app_id}/workflow", response_model=AgentWorkflowOut)
+def save_agent_workflow(
+    app_id: str,
+    payload: AgentWorkflowIn,
+    session: Session = Depends(get_session),
+):
+    """Replace the workflow canvas definition of an advanced agent."""
+    row = _get(session, app_id)
+    return agent_workflow_service.save_workflow(
+        session,
+        row,
+        {
+            "nodes": payload.nodes,
+            "edges": payload.edges,
+            "viewport": payload.viewport,
+            "default_models": payload.default_models,
+        },
+    )
+
+
+# ------------------------------------------------------------------- agent API access
+@router.get("/apps/{app_id}/api-access", response_model=AgentApiAccessOut)
+def get_agent_api_access(
+    app_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Return the agent's API endpoint and current API key (console-only)."""
+    row = _get(session, app_id)
+    key = agent_api_keys.read_api_key(row, getattr(request.app.state, "credential_key_path", None))
+    return _api_access_out(row, key)
+
+
+@router.post("/apps/{app_id}/api-key", response_model=AgentApiAccessOut)
+def rotate_agent_api_key(
+    app_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Generate (or rotate) the agent's API key; the old key stops working at once."""
+    row = _get(session, app_id)
+    key = agent_api_keys.store_api_key(row, getattr(request.app.state, "credential_key_path", None))
+    row.update_time = utcnow()
+    _commit(session)
+    return _api_access_out(row, key)
+
+
+@router.delete("/apps/{app_id}/api-key", response_model=AgentApiAccessOut)
+def revoke_agent_api_key(
+    app_id: str,
+    session: Session = Depends(get_session),
+):
+    """Revoke the agent's API key; external calls are rejected afterwards."""
+    row = _get(session, app_id)
+    agent_api_keys.clear_api_key(row)
+    row.update_time = utcnow()
+    _commit(session)
+    return _api_access_out(row, None)
+
+
+@router.post("/open/agents/{app_id}/chat", response_model=ChatResponse)
+def open_agent_chat(
+    app_id: str,
+    payload: AgentChatIn,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    default_embedder: Embedder = Depends(get_embedder),
+    default_llm: LLMClient | None = Depends(get_llm),
+):
+    """Call a published agent from another application using its own API key."""
+    row = _get(session, app_id)
+    key_path = getattr(request.app.state, "credential_key_path", None)
+    stored_key = agent_api_keys.read_api_key(row, key_path)
+    if not stored_key:
+        raise ServiceError(403, "该智能体尚未启用 API 访问，请先在控制台生成 API Key", "agent_api_key_missing")
+    provided = _request_api_key(request)
+    if not provided:
+        raise ServiceError(
+            401,
+            "缺少 API Key：请在请求头提供 Authorization: Bearer <API Key> 或 X-API-Key",
+            "agent_api_key_required",
+        )
+    if not secrets.compare_digest(provided.encode("utf-8"), stored_key.encode("utf-8")):
+        raise ServiceError(401, "API Key 无效", "invalid_agent_api_key")
+    if not row.published:
+        raise ServiceError(403, "智能体尚未发布，请先在控制台发布后再调用", "agent_not_published")
+    if not row.enabled:
+        raise ServiceError(403, "智能体已停用", "agent_disabled")
+    if row.app_type in {"simple", "chat"}:
+        return _run_simple_agent_chat(
+            row, request, session, settings, default_embedder, default_llm,
+            payload.query, payload.include_context,
+        )
+    if row.app_type == "agent":
+        return _run_advanced_agent_chat(
+            row, request, session, settings, default_embedder, default_llm,
+            payload.query, payload.include_context,
+        )
+    raise ServiceError(422, f"该应用类型暂不支持 API 调用：{row.app_type}", "agent_type_not_supported")
+
+
+# ------------------------------------------------------------------- conversations (chat window)
+@router.get("/apps/{app_id}/conversations", response_model=AgentConversationList)
+def list_agent_conversations(app_id: str, session: Session = Depends(get_session)):
+    """List the conversations in an agent's standalone chat window."""
+    row = _get(session, app_id)
+    items = conversation_service.list_conversations(session, row)
+    return {"items": items, "total": len(items)}
+
+
+@router.post("/apps/{app_id}/conversations", response_model=AgentConversationOut, status_code=status.HTTP_201_CREATED)
+def create_agent_conversation(app_id: str, session: Session = Depends(get_session)):
+    """Create an empty conversation; its title is filled by the first question."""
+    row = _get(session, app_id)
+    return conversation_service.create_conversation(session, row)
+
+
+@router.get("/apps/{app_id}/conversations/{conversation_id}", response_model=AgentConversationDetail)
+def get_agent_conversation(
+    app_id: str,
+    conversation_id: str,
+    session: Session = Depends(get_session),
+):
+    """Return one conversation with its Q&A messages in chronological order."""
+    row = _get(session, app_id)
+    return conversation_service.get_conversation(session, row, conversation_id)
+
+
+@router.delete("/apps/{app_id}/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_agent_conversation(
+    app_id: str,
+    conversation_id: str,
+    session: Session = Depends(get_session),
+):
+    """Delete a conversation and its messages."""
+    row = _get(session, app_id)
+    conversation_service.delete_conversation(session, row, conversation_id)
+    return None

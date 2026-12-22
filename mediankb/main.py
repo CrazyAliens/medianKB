@@ -17,15 +17,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .api import apps, chat, credentials, document, knowledge, meta, model_configs, paragraph, retrieval, tools
+from .api import apps, chat, credentials, document, knowledge, meta, model_configs, paragraph, resource_grants, retrieval, system, tools
 from .config import APP_NAME, PROJECT_DIR, VERSION, Settings
 from .core.embeddings import EmbeddingError, create_embedder
 from .core.providers import create_llm
 from .database import create_engine_for, create_session_factory, init_database
 from .errors import ServiceError
+from .models import User
 from .openapi_docs import (
     API_DOCS,
     API_TAGS,
@@ -34,6 +36,9 @@ from .openapi_docs import (
     SCHEMA_FIELD_OVERRIDES,
 )
 from .services.credentials import CredentialStore
+from .services import audit as audit_service
+from .services import auth as auth_service
+from .services import resource_grants as resource_grant_service
 
 API_PREFIX = "/api"
 
@@ -43,6 +48,25 @@ def _error(status_code: int, code: str, message: str, details=None) -> JSONRespo
     if details is not None:
         body["error"]["details"] = details
     return JSONResponse(status_code=status_code, content=body)
+
+
+def _resolve_jwt_secret(settings: Settings) -> str:
+    """Use ``MEDIANKB_JWT_SECRET`` when set, else a stable random secret next to the DB."""
+    if settings.jwt_secret:
+        return settings.jwt_secret
+    if str(settings.db_path) == ":memory:":
+        return secrets.token_urlsafe(48)
+    secret_path = Path(settings.db_path).with_name(Path(settings.db_path).name + ".jwt-secret")
+    try:
+        if secret_path.exists():
+            value = secret_path.read_text(encoding="utf-8").strip()
+            if value:
+                return value
+        value = secrets.token_urlsafe(48)
+        secret_path.write_text(value, encoding="utf-8")
+        return value
+    except OSError:
+        return secrets.token_urlsafe(48)
 
 
 def _seed_demo(state) -> None:
@@ -129,8 +153,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.credential_key_path = credential_key_path
         app.state.runtime_cache = {}
         app.state.settings = settings
+        app.state.jwt_secret = _resolve_jwt_secret(settings)
         app.state.embedder = embedder
         app.state.llm = llm
+        if settings.auth_enabled:
+            with app.state.session_factory() as boot_session:
+                auth_service.ensure_bootstrap(boot_session, admin_password=settings.admin_password)
+                resource_grant_service.ensure_default_grants(boot_session)
+                resource_grant_service.migrate_legacy_grants(boot_session)
+                try:
+                    audit_service.prune_old_logs(boot_session)
+                except Exception:
+                    pass
         if settings.seed_demo:
             _seed_demo(app.state)
         try:
@@ -138,6 +172,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             engine.dispose()
 
+    docs_enabled = settings.expose_docs if settings.expose_docs is not None else (not settings.auth_enabled)
     app = FastAPI(
         title="medianKB",
         description=(
@@ -150,8 +185,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=VERSION,
         openapi_tags=API_TAGS,
         lifespan=lifespan,
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
     )
-
     if settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -162,7 +199,109 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # ------------------------------------------------------------------- auth
     admin_token = (settings.admin_token or "").strip()
-    if admin_token:
+    if settings.auth_enabled:
+
+        @app.middleware("http")
+        async def _user_auth_guard(request: Request, call_next):
+            """Console user auth: require a login session (or the legacy admin token)."""
+            path = request.url.path
+            if request.method == "OPTIONS" or not path.startswith(API_PREFIX):
+                return await call_next(request)
+            public = {
+                f"{API_PREFIX}/health",
+                f"{API_PREFIX}/auth/status",
+                f"{API_PREFIX}/auth/login",
+                f"{API_PREFIX}/auth/refresh",
+            }
+            if path in public or path.startswith(f"{API_PREFIX}/open/"):
+                return await call_next(request)
+            provided = request.headers.get("x-admin-token", "").strip()
+            if not provided:
+                authorization = request.headers.get("authorization", "")
+                if authorization.lower().startswith("bearer "):
+                    provided = authorization[7:].strip()
+            use_admin_token = bool(
+                admin_token
+                and provided
+                and secrets.compare_digest(provided.encode("utf-8"), admin_token.encode("utf-8"))
+            )
+            with app.state.session_factory() as session:
+                user_row = None
+                permissions: list[str] = []
+                session_id = None
+                if use_admin_token:
+                    # The legacy admin token acts as the first enabled administrator.
+                    users = session.scalars(select(User).where(User.enabled.is_(True))).all()
+                    for candidate in users:
+                        candidate_perms = auth_service.permissions_for(session, candidate)
+                        if auth_service.is_full_admin(candidate_perms):
+                            user_row = candidate
+                            permissions = candidate_perms
+                            break
+                else:
+                    found = auth_service.user_for_access_token(session, provided, secret=app.state.jwt_secret)
+                    if found is not None:
+                        user_row, session_row = found
+                        permissions = auth_service.permissions_for(session, user_row)
+                        session_id = session_row.id
+                if user_row is None and not use_admin_token:
+                    return _error(401, "auth_required", "请先登录")
+                if (
+                    not use_admin_token
+                    and user_row is not None
+                    and getattr(user_row, "must_change_password", False)
+                    and path not in {
+                        f"{API_PREFIX}/auth/me",
+                        f"{API_PREFIX}/auth/change-password",
+                        f"{API_PREFIX}/auth/logout",
+                    }
+                ):
+                    return _error(403, "password_change_required", "首次登录请先修改密码")
+                def _deny(code: str, message: str):
+                    """F-10: record denied attempts (who tried which route and why)."""
+                    try:
+                        audit_service.record(
+                            session,
+                            action="access_denied",
+                            username=getattr(user_row, "username", "") or "",
+                            user_id=getattr(user_row, "id", None),
+                            target_type="route",
+                            target_id=f"{request.method} {path}"[:200],
+                            summary=f"越权尝试被拒：{request.method} {path}（{code}）",
+                            ip=audit_service.client_ip(request, getattr(request.app.state, "settings", None)),
+                            detail={"method": request.method, "path": path, "code": code},
+                        )
+                    except Exception:
+                        pass
+                    return _error(403, code, message)
+                if not use_admin_token:
+                    needed = auth_service.permission_for_path(request.method, path)
+                    if needed == auth_service.UNMAPPED_PERMISSION:
+                        return _deny("route_unmapped", "接口尚未登记权限映射，已默认拒绝")
+                    if needed and not auth_service.has_permission(permissions, needed):
+                        return _deny("permission_denied", "没有权限执行此操作，请联系管理员为角色授予对应权限")
+                    scope = auth_service.resource_scope_for_path(request.method, path)
+                    if scope is not None and needed and user_row is not None:
+                        resource_type, resource_id = scope
+                        if not resource_grant_service.can_access(
+                            session,
+                            user_id=user_row.id,
+                            role_id=user_row.role_id,
+                            permissions=permissions,
+                            resource_type=resource_type,
+                            resource_id=resource_id,
+                            permission_key=needed,
+                        ):
+                            return _deny(
+                                "resource_forbidden",
+                                "没有访问该资源的权限，请联系管理员在「资源授权」中授予",
+                            )
+                request.state.user = auth_service.user_out(user_row, session) if user_row is not None else None
+                request.state.permissions = permissions
+                request.state.session_id = session_id
+                request.state.admin_token = use_admin_token
+            return await call_next(request)
+    elif admin_token:
 
         @app.middleware("http")
         async def _admin_token_guard(request: Request, call_next):
@@ -174,9 +313,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             """
             path = request.url.path
             public = {f"{API_PREFIX}/health", f"{API_PREFIX}/meta"}
+            # 对外智能体 API 使用每个智能体自己的 API Key，不走全局管理令牌。
+            open_api = path.startswith(f"{API_PREFIX}/open/")
             if (
                 path.startswith(API_PREFIX)
                 and path not in public
+                and not open_api
                 and request.method != "OPTIONS"
             ):
                 provided = request.headers.get("x-admin-token", "").strip()
@@ -187,6 +329,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if not provided or not secrets.compare_digest(provided, admin_token):
                     return _error(401, "admin_token_required", "需要管理令牌：请在请求头提供 X-Admin-Token 或 Authorization: Bearer")
             return await call_next(request)
+
+    # ----------------------------------------------------------- security headers
+    @app.middleware("http")
+    async def _security_headers(request: Request, call_next):
+        """Baseline hardening headers (CSP / anti-clickjacking / sniffing / referrer)."""
+        response = await call_next(request)
+        headers = response.headers
+        headers.setdefault("X-Content-Type-Options", "nosniff")
+        headers.setdefault("X-Frame-Options", "DENY")
+        headers.setdefault("Referrer-Policy", "no-referrer")
+        headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+        headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        if request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https":
+            headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        path = request.url.path
+        if path.startswith("/api/auth/"):
+            headers.setdefault("Cache-Control", "no-store")
+        if path.startswith("/docs") or path.startswith("/redoc") or path == "/openapi.json":
+            # Swagger UI / ReDoc load their assets from jsDelivr and use inline boot scripts.
+            headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: https:; "
+                "font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self'; object-src 'none'; "
+                "frame-ancestors 'none'; base-uri 'self'",
+            )
+        else:
+            headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; "
+                "media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; "
+                "form-action 'self'",
+            )
+        return response
 
     # ------------------------------------------------------------------ errors
     @app.exception_handler(ServiceError)
@@ -215,7 +393,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def _unhandled(_request: Request, _exc: Exception):
         return _error(500, "internal_error", "服务内部错误")
 
-    for module in (meta, apps, credentials, model_configs, tools, knowledge, document, paragraph, retrieval, chat):
+    for module in (meta, system, resource_grants, apps, credentials, model_configs, tools, knowledge, document, paragraph, retrieval, chat):
         app.include_router(module.router, prefix=API_PREFIX)
 
     # ------------------------------------------------------------------- docs

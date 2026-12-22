@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from ..config import Settings
 from ..core.embeddings import create_embedder
+from ..core.url_safety import UnsafeUrlError, check_outbound_url
 from ..core.providers import (
     MODEL_CATEGORIES,
     PROVIDERS,
@@ -49,6 +50,10 @@ def _validate_url(url: str) -> None:
     parsed = urlsplit(url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ServiceError(422, "API URL 必须是 http:// 或 https:// 开头的完整地址", "invalid_api_url")
+    try:
+        check_outbound_url(url, label="API URL")
+    except UnsafeUrlError as exc:
+        raise ServiceError(422, str(exc), "unsafe_api_url") from exc
 
 
 def _validate_category(provider: str, category: str, model_name: str) -> None:

@@ -8,12 +8,17 @@ import WorkflowCanvas from './WorkflowCanvas.vue'
 import KbSettings from './KbSettings.vue'
 import ModalDialog from './ModalDialog.vue'
 import UiIcon from './UiIcon.vue'
+import { isAppBoundToKnowledge } from '../appBinding'
 
 const props = defineProps({
   kbs: { type: Array, default: () => [] },
   meta: { type: Object, default: null },
+  permissions: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['toast', 'refresh', 'select', 'navigate'])
+function canKb(key) {
+  return props.permissions.includes('*') || props.permissions.includes(key)
+}
 
 const TABS = [
   { key: 'docs', label: '文档', icon: 'file-text' },
@@ -42,7 +47,7 @@ const filtered = computed(() => {
   if (!q) return props.kbs
   return props.kbs.filter((k) => [k.name, k.desc].some((v) => String(v || '').toLowerCase().includes(q)))
 })
-const boundApps = computed(() => apps.value.filter((a) => a.knowledge_id === current.value?.id))
+const boundApps = computed(() => apps.value.filter((a) => isAppBoundToKnowledge(a, current.value?.id)))
 const effectiveMaxMb = computed(() => current.value?.max_file_size_mb ?? props.meta?.max_upload_mb ?? 20)
 
 watch(() => props.kbs, (list) => {
@@ -239,15 +244,15 @@ async function convertWorkflow() {
 
             <div class="kb-pane" style="margin-top: 12px">
               <div class="kb-pane-head">
-                <p class="tiny" style="margin: 0">在「工作室」创建并绑定此知识库的应用会列在这里。</p>
+                <p class="tiny" style="margin: 0">在「智能体」创建并绑定此知识库的应用会列在这里。</p>
                 <button class="btn small" :disabled="appsLoading" @click="loadApps"><UiIcon name="refresh" :size="14" /> 刷新</button>
               </div>
               <div v-if="appsLoading" class="empty-state"><span class="spinner"></span> 加载中…</div>
               <div v-else-if="!boundApps.length" class="empty-state">
                 <span class="empty-ico"><UiIcon name="route" :size="28" /></span>
                 <b>还没有应用绑定此知识库</b>
-                <span>到「工作室」创建一个应用并绑定「{{ current.name }}」。</span>
-                <button class="btn small primary" @click="emit('navigate', 'studio')">去工作室</button>
+                <span>到「智能体」创建一个应用并绑定「{{ current.name }}」。</span>
+                <button class="btn small primary" @click="emit('navigate', 'studio')">去智能体</button>
               </div>
               <div v-else class="kb-bound-list">
                 <article v-for="app in boundApps" :key="app.id" class="glass-card kb-bound-item">
@@ -296,7 +301,7 @@ async function convertWorkflow() {
       </div>
       <div style="display: flex; gap: 8px">
         <input v-model="search" class="input" style="width: 200px" placeholder="搜索知识库…" />
-        <button class="btn primary" @click="openModal(null)">＋ 创建知识库</button>
+        <button v-if="canKb('knowledge.create')" class="btn primary" @click="openModal(null)">＋ 创建知识库</button>
       </div>
     </div>
 
@@ -322,8 +327,8 @@ async function convertWorkflow() {
         <div class="kb-card-foot">
           <span class="tiny">{{ fmt(kb.update_time) }}</span>
           <span style="margin-left: auto; display: flex; gap: 6px" @click.stop>
-            <button class="btn small" @click="openModal(kb)">编辑</button>
-            <button class="btn small danger" @click="modal = { type: 'delete', kb }">删除</button>
+            <button v-if="canKb('knowledge.edit')" class="btn small" @click="openModal(kb)">编辑</button>
+            <button v-if="canKb('knowledge.delete')" class="btn small danger" @click="modal = { type: 'delete', kb }">删除</button>
           </span>
         </div>
       </article>

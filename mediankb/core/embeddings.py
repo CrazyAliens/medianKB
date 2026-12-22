@@ -19,6 +19,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from .tokenizer import tokenize
+from .url_safety import UnsafeUrlError, urlopen_safe
 
 KeyResolver = Callable[[str | None], str]
 
@@ -83,11 +84,13 @@ def _post_json(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urlopen_safe(request, timeout=timeout) as response:
             body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:500]
         raise EmbeddingError(f"{label} endpoint returned HTTP {exc.code}: {detail}") from exc
+    except UnsafeUrlError as exc:
+        raise EmbeddingError(str(exc)) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         # Never echo the raw URL: it may carry a credential in its query string.
         raise EmbeddingError(f"cannot reach {label} endpoint: {exc}") from exc
