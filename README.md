@@ -73,10 +73,8 @@ medianKB 是一个面向中文场景的轻量级 RAG（检索增强生成）工�
 
 **系统管理员保护**：
 
-- 「系统管理员」角色**只能有一个账号持有**，不可编辑、不可删除，不能通过用户接口直接创建 / 分配 / 移除该角色。
-- 只能通过「**更换管理员**」进行变更：选择一位已启用的用户作为新的系统管理员，并**验证当前系统管理员的登录密码**；确认后原管理员（及其它旧持有者）降为「普通成员」，新管理员立即生效。启动时还会对历史数据做一次去重 / 自愈（多持有者保留最早的启用账号；一个持有者都没有时提升最早启用的用户）。
-- 用默认口令（`admin123`）首次启动创建的 `admin` 账号带 `must_change_password` 标志：登录后弹**不可取消**的改密框，改完密码才能继续使用其它功能。
-
+- 「系统管理员」角色
+- 用默认口令（`admin123`）首次启动创建的 `admin` 账号
 ### 安全加固
 
 - 响应头：CSP（应用严格 / `/docs` 单独放行 cdn.jsdelivr.net）、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、`Cross-Origin-Opener-Policy` / `Cross-Origin-Resource-Policy`，HTTPS（反代 `X-Forwarded-Proto: https`）时加 HSTS；`/api/auth/*` 响应不缓存。
@@ -316,4 +314,4 @@ medianKB/
 
 - 信息架构与交互设计参考了 Dify 的公开设计。
 - 模型厂商品牌图标来自 **@lobehub/icons-static-svg 1.107.0**（MIT 许可；品牌标识归各自权利人所有，仅用于标识所配置的模型提供方）。详见 `web/src/assets/provider-icons/README.md`。
-- 其余代码、界面与文档为本项目独立实现。
+
